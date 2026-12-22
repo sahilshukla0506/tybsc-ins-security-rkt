@@ -1,0 +1,89 @@
+! ================================================================
+! Practical 6: Site-to-Site IPsec VPN Configuration (Packet Tracer)
+! Routers: Cisco 1941 | Switches: 2960-24TT
+! Topology:
+!   PC0 (192.168.1.2/24, GW 192.168.1.1) -> SW0 -> R1 (g0/1: 192.168.1.1, g0/0: 20.0.0.1/8)
+!   R0  (g0/1: 20.0.0.2/8, g0/0: 30.0.0.2/8)
+!   R2  (g0/0: 30.0.0.1/8, g0/1: 192.168.2.1/24) -> SW1 -> PC1 (192.168.2.2/24, GW 192.168.2.1)
+! ================================================================
+
+! ---- Router 0 (ISP / Transit) ----
+enable
+configure terminal
+hostname R0
+exit
+
+! ---- Router 1 (Step 1: Default route & enable securityk9) ----
+enable
+configure terminal
+hostname R1
+ip route 0.0.0.0 0.0.0.0 20.0.0.2
+license boot module c1900 technology-package securityk9
+! Accept license with: y
+exit
+copy running-config startup-config
+reload
+
+! ---- Router 2 (Step 1: Default route & enable securityk9) ----
+enable
+configure terminal
+hostname R2
+ip route 0.0.0.0 0.0.0.0 30.0.0.2
+license boot module c1900 technology-package securityk9
+! Accept license with: y
+exit
+copy running-config startup-config
+reload
+
+! ---- Router 1 (Step 2: ACL, ISAKMP, IPsec Transform Set, Crypto Map) ----
+enable
+configure terminal
+access-list 100 permit ip 192.168.1.0 0.0.0.255 192.168.2.0 0.0.0.255
+crypto isakmp policy 10
+ encryption aes 256
+ authentication pre-share
+ group 5
+ exit
+crypto isakmp key <PRESHARED_KEY> address 30.0.0.1
+crypto ipsec transform-set R1-TO-R2 esp-aes 256 esp-sha-hmac
+crypto map IPSEC-MAP 10 ipsec-isakmp
+ set peer 30.0.0.1
+ set pfs group5
+ set security-association lifetime seconds 86400
+ set transform-set R1-TO-R2
+ match address 100
+ exit
+interface g0/0
+ crypto map IPSEC-MAP
+ exit
+end
+
+! ---- Router 2 (Step 2: ACL, ISAKMP, IPsec Transform Set, Crypto Map) ----
+enable
+configure terminal
+access-list 100 permit ip 192.168.2.0 0.0.0.255 192.168.1.0 0.0.0.255
+crypto isakmp policy 10
+ encryption aes 256
+ authentication pre-share
+ group 5
+ exit
+crypto isakmp key <PRESHARED_KEY> address 20.0.0.1
+crypto ipsec transform-set R2-TO-R1 esp-aes 256 esp-sha-hmac
+crypto map IPSEC-MAP 10 ipsec-isakmp
+ set peer 20.0.0.1
+ set pfs group5
+ set security-association lifetime seconds 86400
+ set transform-set R2-TO-R1
+ match address 100
+ exit
+interface g0/0
+ crypto map IPSEC-MAP
+ exit
+end
+
+! ---- Verification ----
+! From PC0: ping 192.168.2.2
+! From PC1: ping 192.168.1.2
+! First packet may time out while the ISAKMP/IPsec SA negotiates; subsequent replies succeed.
+! On R1/R2: show crypto isakmp sa
+! On R1/R2: show crypto ipsec sa
